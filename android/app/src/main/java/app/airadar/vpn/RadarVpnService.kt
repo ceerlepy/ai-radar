@@ -3,8 +3,10 @@ package app.airadar.vpn
 import android.content.Intent
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
+import android.text.format.DateUtils
 import android.util.Log
 import app.airadar.attribution.AppResolver
+import app.airadar.data.FindingsStore
 import app.airadar.detect.AiEndpoints
 import app.airadar.net.FlowTracker
 import app.airadar.net.PacketParser
@@ -21,7 +23,7 @@ import kotlin.concurrent.thread
  * every DNS question plus which app asked it.
  *
  * Known gap: if the user has Android "Private DNS" set to a hostname (strict
- * mode), the system uses DNS-over-TLS and bypasses our resolver.
+ * mode), the system uses DNS-over-TLS and bypasses our resolver. The UI warns.
  */
 class RadarVpnService : VpnService() {
 
@@ -29,10 +31,17 @@ class RadarVpnService : VpnService() {
     @Volatile private var running = false
     private val flows = FlowTracker()
     private lateinit var apps: AppResolver
+    private lateinit var store: FindingsStore
     private var dns: DnsForwarder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) { stop(); stopSelf(); return START_NOT_STICKY }
+        if (running) return START_STICKY
+
         apps = AppResolver(this)
+        store = FindingsStore.get(this)
+        store.prune(System.currentTimeMillis() - 30 * DateUtils.DAY_IN_MILLIS)
+
         val fd = Builder()
             .setSession("AI Radar")
             .addAddress(TUN_ADDR, 32)
@@ -43,42 +52,55 @@ class RadarVpnService : VpnService() {
             .establish() ?: return START_NOT_STICKY
         tun = fd
         val out = FileOutputStream(fd.fileDescriptor)
-        dns = DnsForwarder(this, out, onAnswer = { recs -> recs.forEach { flows.rememberDns(it.ip, it.name) } })
+        dns = DnsForwarder(this, out, onAnswer = { recs -> synchronized(flows) { recs.forEach { flows.rememberDns(it.ip, it.name) } } })
         running = true
+        isRunning = true
         thread(name = "radar-tun") { loop(FileInputStream(fd.fileDescriptor)) }
         return START_STICKY
     }
 
     private fun loop(input: FileInputStream) {
         val buf = ByteArray(32_767)
+        var lastExpire = 0L
         while (running) {
             val n = try { input.read(buf) } catch (e: Exception) { if (running) Log.w(TAG, "tun read", e); break }
             if (n <= 0) continue
             val p = PacketParser.parse(buf, n) ?: continue
             if (p.transport != Transport.UDP || p.dstPort != 53) continue
 
-            val f = flows.onPacket(p, outbound = true, nowMs = System.currentTimeMillis(), raw = buf)
+            val now = System.currentTimeMillis()
+            val f = synchronized(flows) { flows.onPacket(p, outbound = true, nowMs = now, raw = buf) }
             if (f.uid < 0) f.uid = apps.uidFor(false, f.key.local, f.key.lport, f.key.remote, f.key.rport)
 
             val q = PacketParser.extractDnsQuestion(buf, p.payloadOffset, p.payloadLength)
             AiEndpoints.match(q)?.let { provider ->
-                // TODO(phase1): persist Finding(package, provider, host, time) to Room and show in UI
-                Log.i(TAG, "${apps.packageFor(f.uid)} -> ${provider.name} ($q)")
+                val pkg = apps.packageFor(f.uid)
+                Log.i(TAG, "$pkg -> ${provider.name} ($q)")
+                store.add(pkg, provider.name, q!!, now)
             }
             dns?.forward(buf.copyOf(n), p)
+            if (now - lastExpire > 60_000) { lastExpire = now; synchronized(flows) { flows.expire(now) } }
         }
     }
 
-    override fun onDestroy() {
+    private fun stop() {
         running = false
+        isRunning = false
         dns?.shutdown()
+        dns = null
         tun?.close()
-        super.onDestroy()
+        tun = null
     }
+
+    override fun onRevoke() { stop(); super.onRevoke() }   // user switched to another VPN
+    override fun onDestroy() { stop(); super.onDestroy() }
 
     companion object {
         private const val TAG = "AiRadar"
         const val TUN_ADDR = "10.111.0.1"
         const val FAKE_DNS = "10.111.0.53"
+        const val ACTION_STOP = "app.airadar.STOP"
+        @Volatile var isRunning = false
+            private set
     }
 }

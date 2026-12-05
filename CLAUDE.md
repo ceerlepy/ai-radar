@@ -16,12 +16,13 @@ Android app that shows which apps on the phone send data to AI services, using o
 ## Current state
 - Phase 1 DNS-only mode: only the fake resolver 10.111.0.53 is routed into the TUN; DnsForwarder sends queries to 1.1.1.1 via a protected socket and writes answers back.
 - Pure-Kotlin parser/detectors have checks in android/app/src/test/.../DetectorChecks.kt (13/13 pass). Run them with the Kotlin compiler; JUnit not wired yet.
-- Android project (Gradle files) has NOT been built yet — no SDK in the cloud session.
+- Phase 1 app code written: MainActivity (disclosure, start/stop, Private DNS warning, 7-day per-app report), FindingsStore (plain SQLite), service stores findings and handles stop/revoke. No external dependencies (only AGP + Kotlin plugin).
+- Android code has NOT been compiled yet — no Android SDK in the cloud session. Expect small compile fixes on first build.
 
 ## Next steps
 1. Build in Android Studio, run on a real phone, watch `adb logcat -s AiRadar`.
 2. Verify getConnectionOwnerUid attribution for DNS packets (may return a system uid because of netd — if so, fall back to per-app flows in the netstack phase).
-3. Room DB for findings + simple UI (per-app list, 7-day report) + prominent VPN disclosure screen.
+3. App icon, nicer UI, export/share report.
 4. Closed test with 10–15 people.
 
 ## Known limitations

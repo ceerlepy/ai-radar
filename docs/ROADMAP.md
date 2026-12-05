@@ -8,7 +8,7 @@
 - [ ] Validate `getConnectionOwnerUid` attribution on a real device (Pixel + Samsung)
 
 ## Phase 1 — "Who talks to AI" (DNS-only)
-- Per-app list of AI endpoints contacted, 7-day report
+- [x] Per-app list of AI endpoints contacted, 7-day report (code written, not built yet)
 - Block AI connections per app
 - Closed testing with 10–15 people → do they care? (the real test)
 
