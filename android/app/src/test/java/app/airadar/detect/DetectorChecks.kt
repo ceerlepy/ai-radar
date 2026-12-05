@@ -55,6 +55,23 @@ fun main() {
     val rec = byteArrayOf(0x16, 3, 1) + be16(hs.size) + hs
     check("tls sni", PacketParser.extractSni(rec, 0, rec.size) == "api.anthropic.com")
 
+    // UdpPacketBuilder: DNS answer packet round-trips through the parser with valid checksums
+    val payload = byteArrayOf(1, 2, 3, 4, 5)
+    val pkt = app.airadar.net.UdpPacketBuilder.ipv4Udp(byteArrayOf(10, 111, 0, 53), 53, byteArrayOf(10, 111, 0, 1), 40000, payload)
+    val parsed = PacketParser.parse(pkt, pkt.size)
+    check("udp packet parses", parsed != null && parsed.srcPort == 53 && parsed.dstPort == 40000 && parsed.payloadLength == 5)
+    check("ipv4 header checksum valid", app.airadar.net.UdpPacketBuilder.checksum(pkt, 0, 20, 0) == 0)
+    val pseudo = (10 shl 8 or 111).toLong() + 53 + (10 shl 8 or 111).toLong() + 1 + 17 + (8 + 5)
+    check("udp checksum valid", app.airadar.net.UdpPacketBuilder.checksum(pkt, 20, 13, pseudo) == 0)
+
+    // DnsAnswers: response with compression pointer and one A record
+    val resp = byteArrayOf(0x12, 0x34, 0x81.toByte(), 0x80.toByte(), 0, 1, 0, 1, 0, 0, 0, 0,
+        3, 'a'.code.toByte(), 'p'.code.toByte(), 'i'.code.toByte(), 6) + "openai".toByteArray() + byteArrayOf(3) +
+        "com".toByteArray() + byteArrayOf(0, 0, 1, 0, 1) +
+        byteArrayOf(0xC0.toByte(), 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 104, 18, 33, 45)
+    val recs = app.airadar.net.DnsAnswers.parse(resp, 0, resp.size)
+    check("dns answer A record", recs.size == 1 && recs[0].name == "api.openai.com" && recs[0].ip == "104.18.33.45")
+
     println(if (fails == 0) "ALL PASS" else "$fails FAILED")
     if (fails > 0) kotlin.system.exitProcess(1)
 }
