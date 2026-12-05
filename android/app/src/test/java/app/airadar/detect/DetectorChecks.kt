@@ -1,0 +1,62 @@
+package app.airadar.detect
+
+import app.airadar.net.PacketParser
+
+/** Dependency-free checks (runnable with plain kotlinc); port to JUnit when the Gradle project is wired. */
+fun main() {
+    var fails = 0
+    fun check(name: String, ok: Boolean) { println((if (ok) "PASS " else "FAIL ") + name); if (!ok) fails++ }
+
+    // AiEndpoints
+    check("openai api matches", AiEndpoints.match("api.openai.com")?.name == "OpenAI")
+    check("gemini matches", AiEndpoints.match("generativelanguage.googleapis.com")?.name == "Google Gemini")
+    check("lookalike does not match", AiEndpoints.match("notopenai.com") == null)
+    check("plain google not AI", AiEndpoints.match("www.google.com") == null)
+
+    // StreamingDetector: LLM-like stream
+    val sd = StreamingDetector()
+    val llm = buildList {
+        add(StreamingDetector.Event(0, StreamingDetector.Dir.UP, 1800))
+        var t = 700L
+        repeat(60) { add(StreamingDetector.Event(t, StreamingDetector.Dir.DOWN, 90 + (it % 5) * 20)); t += 60 + (it % 3) * 30 }
+    }
+    check("llm stream detected", sd.evaluate(llm).isLlmStream)
+
+    // Bulk download: big packets back to back
+    val bulk = buildList {
+        add(StreamingDetector.Event(0, StreamingDetector.Dir.UP, 400))
+        repeat(200) { add(StreamingDetector.Event(100L + it, StreamingDetector.Dir.DOWN, 1400)) }
+    }
+    check("bulk download not llm", !sd.evaluate(bulk).isLlmStream)
+
+    // MediaSizeMatcher
+    val m = MediaSizeMatcher()
+    val shot = MediaSizeMatcher.Media("1", "screenshot", 10_000, 2_300_000)
+    val ups = listOf(
+        MediaSizeMatcher.Upload("com.gallery", "api.openai.com", 13_000, (2_300_000 * 4.0 / 3).toLong() + 900),
+        MediaSizeMatcher.Upload("com.chat", "x.com", 12_000, 50_000),
+        MediaSizeMatcher.Upload("com.late", "a.com", 60_000, 2_300_500),
+    )
+    val r = m.match(shot, ups)
+    check("base64 screenshot upload matched", r.size == 1 && r[0].upload.packageName == "com.gallery")
+
+    // DNS question parsing
+    val q = byteArrayOf(0x12, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0,
+        3, 'a'.code.toByte(), 'p'.code.toByte(), 'i'.code.toByte(),
+        6) + "openai".toByteArray() + byteArrayOf(3) + "com".toByteArray() + byteArrayOf(0, 0, 1, 0, 1)
+    check("dns qname", PacketParser.extractDnsQuestion(q, 0, q.size) == "api.openai.com")
+
+    // SNI parsing from a synthetic ClientHello
+    val host = "api.anthropic.com".toByteArray()
+    val sniExt = byteArrayOf(0, 0) + be16(host.size + 5) + be16(host.size + 3) + byteArrayOf(0) + be16(host.size) + host
+    val body = byteArrayOf(3, 3) + ByteArray(32) + byteArrayOf(0) + be16(2) + byteArrayOf(0x13, 0x01) +
+        byteArrayOf(1, 0) + be16(sniExt.size) + sniExt
+    val hs = byteArrayOf(1, 0) + be16(body.size) + body
+    val rec = byteArrayOf(0x16, 3, 1) + be16(hs.size) + hs
+    check("tls sni", PacketParser.extractSni(rec, 0, rec.size) == "api.anthropic.com")
+
+    println(if (fails == 0) "ALL PASS" else "$fails FAILED")
+    if (fails > 0) kotlin.system.exitProcess(1)
+}
+
+private fun be16(v: Int) = byteArrayOf(((v shr 8) and 0xFF).toByte(), (v and 0xFF).toByte())

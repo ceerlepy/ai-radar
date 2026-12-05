@@ -1,0 +1,26 @@
+# Roadmap
+
+## Phase 0 — spike (now)
+- [x] Design docs
+- [x] Pure-Kotlin parser + detectors with unit tests
+- [ ] Android Studio project wired to these sources
+- [ ] Decide forwarding approach (DNS-only first vs netstack)
+- [ ] Validate `getConnectionOwnerUid` attribution on a real device (Pixel + Samsung)
+
+## Phase 1 — "Who talks to AI" (DNS-only)
+- Per-app list of AI endpoints contacted, 7-day report
+- Block AI connections per app
+- Closed testing with 10–15 people → do they care? (the real test)
+
+## Phase 2 — differentiators (full netstack)
+- LLM streaming fingerprint (catch AI behind app backends)
+- Background upload detector
+- JA4 fingerprint
+- Static APK SDK scan
+
+## Phase 3 — "what was sent"
+- Media size matching (opt-in, policy-dependent)
+
+## Phase 4 — crowd intel
+- Cloudflare Worker + D1, anonymous aggregates
+- "Behaviour changed after update" alerts
