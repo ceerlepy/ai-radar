@@ -10,11 +10,14 @@ import android.os.Handler
 import android.os.Looper
 import android.text.format.DateUtils
 import android.view.View
+import android.net.Uri
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import app.airadar.data.FindingsStore
+import app.airadar.data.Sharing
 import app.airadar.vpn.RadarVpnService
 
 /**
@@ -60,10 +63,24 @@ class MainActivity : Activity() {
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(list)
 
+        root.addView(TextView(this).apply {
+            text = "Herkese açık liste"; textSize = 18f; setTypeface(typeface, Typeface.BOLD); setPadding(0, pad, 0, pad / 2)
+        })
+        root.addView(CheckBox(this).apply {
+            text = "Anonim istatistik paylaş: sadece uygulama adı, AI şirketi ve gün. " +
+                "Adres, IP, içerik ya da kimlik gönderilmez. 'Verini AI'ya gönderen uygulamalar' listesine katkı sağlar."
+            isChecked = Sharing.isEnabled(this@MainActivity)
+            setOnCheckedChangeListener { _, on -> Sharing.setEnabled(this@MainActivity, on) }
+        })
+        root.addView(Button(this).apply {
+            text = "Listeyi gör"
+            setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Sharing.BASE_URL))) }
+        })
+
         setContentView(ScrollView(this).apply { addView(root) })
     }
 
-    override fun onResume() { super.onResume(); ui.post(refresher) }
+    override fun onResume() { super.onResume(); ui.post(refresher); Sharing.uploadIfDue(this) }
     override fun onPause() { super.onPause(); ui.removeCallbacks(refresher) }
 
     private fun onToggle() {

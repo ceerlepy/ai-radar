@@ -38,6 +38,22 @@ class FindingsStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "f
         return out
     }
 
+    data class Daily(val day: String, val packageName: String, val provider: String, val hits: Int)
+
+    /** Per-day aggregates for anonymous sharing. Unknown apps ("uid:…") are never shared. */
+    fun daily(sinceMs: Long): List<Daily> {
+        val out = ArrayList<Daily>()
+        readableDatabase.rawQuery(
+            """SELECT strftime('%Y-%m-%d', ts / 1000, 'unixepoch') AS day, pkg, provider, COUNT(*)
+               FROM findings WHERE ts >= ? AND pkg NOT LIKE 'uid:%'
+               GROUP BY day, pkg, provider""",
+            arrayOf(sinceMs.toString()),
+        ).use { c ->
+            while (c.moveToNext()) out += Daily(c.getString(0), c.getString(1), c.getString(2), c.getInt(3))
+        }
+        return out
+    }
+
     fun prune(beforeMs: Long) {
         writableDatabase.delete("findings", "ts < ?", arrayOf(beforeMs.toString()))
     }

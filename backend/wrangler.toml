@@ -1,0 +1,11 @@
+name = "ai-radar"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# Create once:  npx wrangler d1 create ai-radar   → paste the id below
+[[d1_databases]]
+binding = "DB"
+database_name = "ai-radar"
+database_id = "REPLACE_WITH_D1_ID"
+
+# Secret (not in git):  npx wrangler secret put SALT
