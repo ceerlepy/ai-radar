@@ -14,13 +14,13 @@
 
 ## Phase 2 — differentiators (full netstack)
 - LLM streaming fingerprint (catch AI behind app backends)
-- Background upload detector
+- [~] Background detector: DNS-level done (screen-off/night lookups); byte-level needs netstack
 - JA4 fingerprint
-- Static APK SDK scan
+- [x] Static APK SDK scan (moved earlier: works without netstack)
 
 ## Phase 3 — "what was sent"
 - Media size matching (opt-in, policy-dependent)
 
 ## Phase 4 — crowd intel
 - Cloudflare Worker + D1, anonymous aggregates
-- "Behaviour changed after update" alerts
+- [~] "Behaviour changed after update" alerts: local version done; crowd version later

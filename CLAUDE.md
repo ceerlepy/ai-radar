@@ -19,13 +19,15 @@ Android app that shows which apps on the phone send data to AI services, using o
 - Phase 1 app code written: MainActivity (disclosure, start/stop, Private DNS warning, 7-day per-app report), FindingsStore (plain SQLite), service stores findings and handles stop/revoke. UI in Jetpack Compose.
 - Android builds in GitHub Actions (.github/workflows/android.yml) — green. Every push to android/ publishes the APK to the `latest-debug` release. No local SDK needed; check runs with `gh run list -R ceerlepy/ai-radar` (gh GraphQL is blocked here, use `gh api` REST).
 - Public leaderboard backend in backend/ (Worker + D1, plain JS, tests with `node --test backend/test/logic.test.mjs`). Deploy workflow skips until repo secrets CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, AI_RADAR_SALT exist. App posts to Sharing.BASE_URL = https://ai-radar.veyseltosun-vt.workers.dev (his workers.dev subdomain, same as Realify). Realify repo already has CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID secrets; same values work here.
-- UI uses the same design system as Realify (Compose + Material3, palette and Card/Chip/SectionTitle components in ui/Theme.kt), radar adaptive icon.
+- UI uses the same components/layout as Realify (Compose + Material3, Card/Chip/SectionTitle in ui/Theme.kt) but the brand colour is RED (#C62832, gradient #E5484D→#8C1A22) at Veysel's request — logo, icon, splash and leaderboard page too.
+- Done of the 8 differentiators: (1) AI endpoint detection via DNS, (4) background/night lookups (screen state + local hour per finding), (6) static APK scan for AI SDKs/endpoints (ApkSignatures + ApkScanner, cached per versionCode), (7) public leaderboard (needs secrets), (8) 'changed after update' alerts (local, from network findings and APK scans by versionCode).
+- NOT done, all need a full userspace netstack: (2) LLM streaming fingerprint, (3) media size matching, (5) JA4. Detector code for 2 and 3 exists and is tested but not wired.
 - App has opt-in anonymous sharing (Sharing.kt) and a "Listeyi gör" link.
 
 ## Next steps
 1. Install the APK from the latest-debug release on a real phone and test; add the Cloudflare secrets to deploy the leaderboard.
 2. Verify getConnectionOwnerUid attribution for DNS packets (may return a system uid because of netd — if so, fall back to per-app flows in the netstack phase).
-3. Remaining differentiators: APK SDK scan (works without netstack), then full netstack for streaming fingerprint, size matching, background, JA4.
+3. Full netstack (TCP/UDP relay over protected sockets) to unlock streaming fingerprint, size matching and JA4. Keep DNS-only as the safe default mode.
 4. Closed test with 10–15 people.
 
 ## Known limitations

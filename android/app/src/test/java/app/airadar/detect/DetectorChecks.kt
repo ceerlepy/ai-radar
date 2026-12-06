@@ -72,6 +72,18 @@ fun main() {
     val recs = app.airadar.net.DnsAnswers.parse(resp, 0, resp.size)
     check("dns answer A record", recs.size == 1 && recs[0].name == "api.openai.com" && recs[0].ip == "104.18.33.45")
 
+    // ApkSignatures: finds SDK class descriptors and endpoint strings in a fake dex blob
+    val dex = ByteArray(4096) { (it % 7).toByte() }
+    "Lcom/aallam/openai/client/OpenAI;".toByteArray().copyInto(dex, 100)
+    "https://generativelanguage.googleapis.com/v1beta".toByteArray().copyInto(dex, 900)
+    "api.openai.co".toByteArray().copyInto(dex, 3000) // truncated, must not match
+    val hits = ApkSignatures.scan(dex)
+    check("apk scan finds openai-kotlin sdk", hits.any { it.label == "openai-kotlin" && it.kind == ApkSignatures.Kind.SDK })
+    check("apk scan finds gemini endpoint", hits.any { it.provider == "Google Gemini" && it.kind == ApkSignatures.Kind.ENDPOINT })
+    check("apk scan ignores partial endpoint", hits.none { it.label == "api.openai.com" })
+    check("apk scan encode/decode providers", ApkSignatures.providersOf(ApkSignatures.encode(hits)) == setOf("OpenAI", "Google Gemini"))
+    check("apk scan clean blob", ApkSignatures.scan(ByteArray(2048)).isEmpty())
+
     println(if (fails == 0) "ALL PASS" else "$fails FAILED")
     if (fails > 0) kotlin.system.exitProcess(1)
 }

@@ -58,10 +58,10 @@ export function renderLeaderboard(rows, totalDevices, generatedAt = new Date()) 
 <title>AI Radar — Verini AI'ya gönderen uygulamalar</title>
 <meta name="description" content="AI Radar kullanıcılarının telefonlarında, AI servislerine en çok bağlanan Android uygulamaları. Son 30 gün, anonim.">
 <style>
-  :root{--fg:#111815;--mut:#69736E;--bg:#F4F6F5;--card:#fff;--acc:#0A4FB8;--line:#E1E7E3;--pale:#E6EFFC}
+  :root{--fg:#111815;--mut:#69736E;--bg:#F4F6F5;--card:#fff;--acc:#C62832;--line:#E1E7E3;--pale:#FDE9EA}
   body{margin:0;font:16px/1.5 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg)}
   main{max-width:720px;margin:0 auto;padding:24px 16px}
-  .hero{background:linear-gradient(135deg,#1A66D9,#0A3A8C);color:#fff;border-radius:18px;padding:22px;margin-bottom:18px}
+  .hero{background:linear-gradient(135deg,#E5484D,#8C1A22);color:#fff;border-radius:18px;padding:22px;margin-bottom:18px}
   .hero h1{font-size:26px;line-height:1.2;margin:0 0 6px;font-weight:900}.hero p{margin:0;color:#ffffffcc;font-size:14px}
   .sub{color:var(--mut);margin:0 0 24px}
   ol{list-style:none;padding:0;margin:0}

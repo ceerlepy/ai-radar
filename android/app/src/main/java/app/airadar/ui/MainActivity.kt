@@ -16,6 +16,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +35,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,7 +62,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
+import app.airadar.data.ApkScanner
 import app.airadar.data.FindingsStore
+import app.airadar.detect.ApkSignatures
 import app.airadar.data.Sharing
 import app.airadar.vpn.RadarVpnService
 import kotlinx.coroutines.delay
@@ -78,7 +85,12 @@ class MainActivity : ComponentActivity() {
         setContent { RadarTheme { Home(tick) } }
     }
 
-    override fun onResume() { super.onResume(); tick++; Sharing.uploadIfDue(this) }
+    override fun onResume() {
+        super.onResume(); tick++; Sharing.uploadIfDue(this)
+        if (System.currentTimeMillis() - FindingsStore.get(this).lastScanMs() > DateUtils.DAY_IN_MILLIS) scan()
+    }
+
+    private fun scan() = ApkScanner.scanAllAsync(this) { runOnUiThread { tick++ } }
 
     private fun toggle() {
         if (RadarVpnService.isRunning) {
@@ -105,6 +117,9 @@ class MainActivity : ComponentActivity() {
         val running = RadarVpnService.isRunning
         val rows = remember(t) { FindingsStore.get(this).summary(System.currentTimeMillis() - 7 * DateUtils.DAY_IN_MILLIS) }
         val privateDns = remember(t) { privateDnsName() }
+        val changes = remember(t) { FindingsStore.get(this).changesAfterUpdate() }
+        val scans = remember(t) { FindingsStore.get(this).latestScansWithHits() }
+        val scanProgress = ApkScanner.progress
 
         LazyColumn(
             Modifier.fillMaxSize().background(Bg).systemBarsPadding().padding(horizontal = 18.dp),
@@ -117,7 +132,12 @@ class MainActivity : ComponentActivity() {
                 item { PrivateDnsCard(privateDns) }
             }
 
-            item { SectionTitle("Son 7 gün") }
+            if (changes.isNotEmpty()) {
+                item { SectionTitle("Güncellemeden sonra değişenler") }
+                item { ChangesCard(changes) }
+            }
+
+            item { SectionTitle("Son 7 gün · ağ") }
             if (rows.isEmpty()) {
                 item {
                     Card {
@@ -141,6 +161,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            item { SectionTitle("Uygulamaların içinde AI") }
+            item { ScanCard(scans, scanProgress) }
+
             item { SectionTitle("Herkese açık liste") }
             item { ShareCard() }
 
@@ -149,7 +172,8 @@ class MainActivity : ComponentActivity() {
                 Card {
                     HowRow("1", "Telefonda yerel VPN", "Sadece DNS sorguları (hangi adrese gidildiği) AI Radar'dan geçer. Trafik telefondan dışarı gitmez.")
                     HowRow("2", "Şifre çözülmez", "İçerik okunmaz. Sadece hangi uygulamanın hangi AI şirketine bağlandığı kaydedilir.")
-                    HowRow("3", "Veri sende kalır", "Kayıtlar 30 gün sonra silinir. Paylaşım sadece sen açarsan ve anonim yapılır.")
+                    HowRow("3", "Uygulama dosyaları da taranır", "Uygulamaların içindeki AI kütüphaneleri ve adresleri bulunur; bir güncellemeyle yenisi eklenirse uyarır.")
+                    HowRow("4", "Veri sende kalır", "Kayıtlar 30 gün sonra silinir. Paylaşım sadece sen açarsan ve anonim yapılır.")
                 }
             }
             item {
@@ -253,6 +277,14 @@ class MainActivity : ComponentActivity() {
                     color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(r.hosts.replace(",", ", "), color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (r.background > 0 || r.night > 0) {
+                    Spacer(Modifier.height(4.dp))
+                    Row {
+                        if (r.background > 0) Chip("Ekran kapalıyken ${r.background}", Orange, PaleOrange)
+                        if (r.background > 0 && r.night > 0) Spacer(Modifier.width(6.dp))
+                        if (r.night > 0) Chip("Gece ${r.night}", Orange, PaleOrange)
+                    }
+                }
             }
             Spacer(Modifier.width(8.dp))
             Chip(r.provider, Brand, PaleBrand)
@@ -290,6 +322,84 @@ class MainActivity : ComponentActivity() {
                     fontSize = 14.sp, modifier = Modifier.weight(1f))
                 Icon(Icons.Filled.KeyboardArrowRight, null, tint = Brand, modifier = Modifier.size(20.dp))
             }
+        }
+    }
+
+    @Composable
+    private fun ChangesCard(changes: List<FindingsStore.Change>) {
+        Card(bg = PaleOrange, border = PaleOrange) {
+            changes.forEachIndexed { i, c ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AppIcon(c.packageName)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(label(c.packageName), color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "Son güncellemeden sonra yeni: ${c.newProviders.sorted().joinToString(", ")} (${c.source})",
+                            color = Ink, fontSize = 12.sp, lineHeight = 16.sp,
+                        )
+                    }
+                }
+                if (i < changes.lastIndex) Divider()
+            }
+        }
+    }
+
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    private fun ScanCard(scans: List<FindingsStore.Scan>, p: ApkScanner.Progress) {
+        Card {
+            Text(
+                "Telefondaki uygulamaların dosyaları taranır: içinde AI kütüphanesi ya da AI servis adresi olanlar burada görünür. " +
+                    "Bu, uygulamanın AI kullanmaya hazır olduğunu gösterir; ağ listesi ise gerçekten bağlandığını.",
+                color = Muted, fontSize = 12.sp, lineHeight = 16.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            if (p.running) {
+                Text("Taranıyor: ${p.done} / ${p.total}", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { if (p.total == 0) 0f else p.done.toFloat() / p.total },
+                    color = Brand, trackColor = PaleBrand, modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                OutlinedButton(onClick = { scan(); tick++ }, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(if (scans.isEmpty()) "Uygulamaları tara" else "Yeniden tara", color = Brand, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (scans.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                scans.forEachIndexed { i, sc ->
+                    Divider()
+                    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.Top) {
+                        AppIcon(sc.packageName)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(label(sc.packageName), color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(4.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                sc.sigs.split(';').filter { it.isNotBlank() }.forEach { e ->
+                                    val parts = e.split('|')
+                                    val isSdk = parts.getOrNull(1) == ApkSignatures.Kind.SDK.name
+                                    Chip(
+                                        if (isSdk) "${parts[0]} · kütüphane" else "${parts[0]} · adres",
+                                        if (isSdk) Brand else Muted, if (isSdk) PaleBrand else Neutral,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun AppIcon(pkg: String) {
+        val icon = remember(pkg) { icon(pkg) }
+        if (icon != null) Image(icon, null, Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)))
+        else Box(Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).background(Neutral), contentAlignment = Alignment.Center) {
+            Text("?", color = Muted, fontWeight = FontWeight.Black)
         }
     }
 

@@ -3,9 +3,11 @@ package app.airadar.vpn
 import android.content.Intent
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.text.format.DateUtils
 import android.util.Log
 import app.airadar.attribution.AppResolver
+import app.airadar.data.ApkScanner
 import app.airadar.data.FindingsStore
 import app.airadar.detect.AiEndpoints
 import app.airadar.net.FlowTracker
@@ -33,6 +35,8 @@ class RadarVpnService : VpnService() {
     private lateinit var apps: AppResolver
     private lateinit var store: FindingsStore
     private var dns: DnsForwarder? = null
+    private lateinit var power: PowerManager
+    private val versions = HashMap<String, Pair<Long, Long>>() // pkg -> (versionCode, cachedAt)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { stop(); stopSelf(); return START_NOT_STICKY }
@@ -40,6 +44,7 @@ class RadarVpnService : VpnService() {
 
         apps = AppResolver(this)
         store = FindingsStore.get(this)
+        power = getSystemService(PowerManager::class.java)
         store.prune(System.currentTimeMillis() - 30 * DateUtils.DAY_IN_MILLIS)
 
         val fd = Builder()
@@ -76,11 +81,21 @@ class RadarVpnService : VpnService() {
             AiEndpoints.match(q)?.let { provider ->
                 val pkg = apps.packageFor(f.uid)
                 Log.i(TAG, "$pkg -> ${provider.name} ($q)")
-                store.add(pkg, provider.name, q!!, now)
+                // Screen off = the app reached an AI service while the user wasn't using the phone.
+                store.add(pkg, provider.name, q!!, now, background = !power.isInteractive, versionCode = versionOf(pkg, now))
             }
             dns?.forward(buf.copyOf(n), p)
             if (now - lastExpire > 60_000) { lastExpire = now; synchronized(flows) { flows.expire(now) } }
         }
+    }
+
+    private fun versionOf(pkg: String, now: Long): Long {
+        if (pkg.startsWith("uid:")) return 0
+        val cached = versions[pkg]
+        if (cached != null && now - cached.second < 10 * 60_000) return cached.first
+        val v = ApkScanner.versionCode(packageManager, pkg)
+        versions[pkg] = v to now
+        return v
     }
 
     private fun stop() {

@@ -31,15 +31,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.airadar.R
 
-/* Same palette and components as Realify, so Veysel's apps look like one family. */
+/* Same components and layout as Realify; brand colour is red instead of Realify's blue. */
 val Bg = Color(0xFFF4F6F5)
 val Surface = Color(0xFFFFFFFF)
 val Ink = Color(0xFF111815)
 val Muted = Color(0xFF69736E)
-val Brand = Color(0xFF0A4FB8)
-val Brand2 = Color(0xFF1A66D9)
-val BrandDeep = Color(0xFF0A3A8C)
-val PaleBrand = Color(0xFFE6EFFC)
+val Brand = Color(0xFFC62832)
+val Brand2 = Color(0xFFE5484D)
+val BrandDeep = Color(0xFF8C1A22)
+val PaleBrand = Color(0xFFFDE9EA)
 val SignalGreen = Color(0xFF0E6B47)
 val PaleSignalGreen = Color(0xFFE5F4EC)
 val Orange = Color(0xFFB0551A)
@@ -68,7 +68,7 @@ private val Type = Typography(
 fun RadarTheme(content: @Composable () -> Unit) =
     MaterialTheme(colorScheme = Colors, typography = Type, content = content)
 
-/** App logo: radar glyph on the brand-blue gradient. */
+/** App logo: radar glyph on the brand-red gradient. */
 @Composable
 fun Logo(size: Dp = 40.dp) {
     Box(
