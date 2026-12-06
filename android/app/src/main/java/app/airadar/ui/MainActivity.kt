@@ -1,6 +1,8 @@
 package app.airadar.ui
 
+import android.Manifest
 import android.content.Intent
+import android.os.Build
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.net.VpnService
@@ -52,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -63,6 +66,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import app.airadar.data.ApkScanner
+import app.airadar.data.DeepStore
+import app.airadar.data.RadarSettings
+import app.airadar.data.RadarSettings.Flag
 import app.airadar.data.FindingsStore
 import app.airadar.detect.ApkSignatures
 import app.airadar.data.Sharing
@@ -77,6 +83,18 @@ class MainActivity : ComponentActivity() {
 
     private val vpnConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == RESULT_OK) startVpn()
+    }
+
+    private val mediaPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        val ok = res.values.any { it }
+        RadarSettings.setFlag(this, Flag.MEDIA, ok)
+        reloadVpn(); tick++
+    }
+
+    /** Restart the VPN so a changed mode/flag takes effect. */
+    private fun reloadVpn() {
+        if (RadarVpnService.isRunning) startService(Intent(this, RadarVpnService::class.java).setAction(RadarVpnService.ACTION_RELOAD))
+        window.decorView.postDelayed({ tick++ }, 600)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -120,6 +138,11 @@ class MainActivity : ComponentActivity() {
         val changes = remember(t) { FindingsStore.get(this).changesAfterUpdate() }
         val scans = remember(t) { FindingsStore.get(this).latestScansWithHits() }
         val scanProgress = ApkScanner.progress
+        val since = System.currentTimeMillis() - 7 * DateUtils.DAY_IN_MILLIS
+        val deepStore = DeepStore.get(this)
+        val tls = remember(t) { deepStore.tlsSummary(since) }
+        val hidden = remember(t) { deepStore.hiddenSummary(since) }
+        val mediaHits = remember(t) { deepStore.mediaMatches(since) }
 
         LazyColumn(
             Modifier.fillMaxSize().background(Bg).systemBarsPadding().padding(horizontal = 18.dp),
@@ -163,6 +186,22 @@ class MainActivity : ComponentActivity() {
 
             item { SectionTitle("Uygulamaların içinde AI") }
             item { ScanCard(scans, scanProgress) }
+
+            item { SectionTitle("Derin analiz") }
+            item { DeepCard() }
+
+            if (hidden.isNotEmpty()) {
+                item { SectionTitle("Gizli AI · olası") }
+                item { HiddenCard(hidden) }
+            }
+            if (mediaHits.isNotEmpty()) {
+                item { SectionTitle("Medya → yükleme eşleşmeleri") }
+                item { MediaCard(mediaHits) }
+            }
+            if (tls.isNotEmpty()) {
+                item { SectionTitle("Post-quantum şifreleme") }
+                item { TlsCard(tls) }
+            }
 
             item { SectionTitle("Herkese açık liste") }
             item { ShareCard() }
@@ -211,7 +250,7 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.size(10.dp).clip(CircleShape).background(if (running) Color(0xFF7CE3A8) else Color(0x66FFFFFF)))
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (running) "İZLENİYOR" else "KAPALI",
+                    if (!running) "KAPALI" else if (RadarVpnService.isDeep) "İZLENİYOR · DERİN ANALİZ" else "İZLENİYOR",
                     color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
                 )
             }
@@ -388,6 +427,145 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun DeepCard() {
+        var deep by remember { mutableStateOf(RadarSettings.deep(this)) }
+        val flags = remember { Flag.values().associateWith { mutableStateOf(RadarSettings.flag(this, it)) } }
+        Card {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Derin analiz", color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Spacer(Modifier.width(8.dp))
+                        Chip("Deneysel", Orange, PaleOrange)
+                    }
+                    Text(
+                        "Bütün trafik AI Radar'ın içinden geçer (şifre yine çözülmez). Her bağlantı görülür, aşağıdaki özellikler açılır. " +
+                            "İnternet biraz yavaşlayabilir, pil biraz daha çok gidebilir. Sorun olursa kapat.",
+                        color = Muted, fontSize = 12.sp, lineHeight = 16.sp,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Switch(
+                    checked = deep,
+                    onCheckedChange = { deep = it; RadarSettings.setDeep(this@MainActivity, it); reloadVpn() },
+                    colors = SwitchDefaults.colors(checkedTrackColor = Brand),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                if (deep) "Açık: aşağıdakileri tek tek açıp kapatabilirsin." else "Bunları kullanmak için önce derin analizi aç.",
+                color = if (deep) SignalGreen else Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            )
+            Flag.values().forEach { f ->
+                val state = flags.getValue(f)
+                Divider()
+                Row(
+                    Modifier.fillMaxWidth().alpha(if (deep) 1f else 0.4f).padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(f.title, color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text(f.subtitle, color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Switch(
+                        checked = state.value,
+                        enabled = deep,
+                        onCheckedChange = { on ->
+                            if (f == Flag.MEDIA && on) {
+                                state.value = true
+                                mediaPermission.launch(
+                                    if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_AUDIO)
+                                    else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE),
+                                )
+                            } else {
+                                state.value = on; RadarSettings.setFlag(this@MainActivity, f, on); reloadVpn()
+                            }
+                        },
+                        colors = SwitchDefaults.colors(checkedTrackColor = Brand),
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun TlsCard(rows: List<DeepStore.Tls>) {
+        Card {
+            Text(
+                "Kuantum sonrası (ML-KEM) şifreleme, bugün kaydedilen trafiğin ileride kuantum bilgisayarla çözülmesine karşı korur.",
+                color = Muted, fontSize = 12.sp, lineHeight = 16.sp,
+            )
+            rows.take(40).forEach { r ->
+                Divider()
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AppIcon(r.packageName)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(label(r.packageName), color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${r.connections} bağlantı · ${r.pqUsed} tanesi PQ", color = Muted, fontSize = 12.sp)
+                        if (r.ja4.isNotEmpty()) Text("JA4 ${r.ja4}", color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    when {
+                        r.pqUsed > 0 && r.pqUsed == r.connections -> Chip("PQ var", SignalGreen, PaleSignalGreen)
+                        r.pqUsed > 0 -> Chip("Kısmen PQ", Orange, PaleOrange)
+                        r.pqOffered > 0 -> Chip("Sunucu desteklemiyor", Orange, PaleOrange)
+                        else -> Chip("PQ yok", Red, PaleRed)
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun HiddenCard(rows: List<DeepStore.Hidden>) {
+        Card {
+            Text(
+                "Bu uygulamalar bilinen bir AI şirketine değil, başka bir sunucuya bağlanırken AI cevaplarına benzeyen bir akış gördük. " +
+                    "Bu bir tahmindir: uygulama AI'yı kendi sunucusunun arkasında kullanıyor olabilir.",
+                color = Muted, fontSize = 12.sp, lineHeight = 16.sp,
+            )
+            rows.take(30).forEach { r ->
+                Divider()
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AppIcon(r.packageName)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(label(r.packageName), color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${r.host} · ${r.count} kez · ${DateUtils.getRelativeTimeSpanString(r.lastMs)}", color = Muted, fontSize = 12.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Chip("Olası AI", Brand, PaleBrand)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun MediaCard(rows: List<DeepStore.MediaMatch>) {
+        Card(bg = PaleOrange, border = PaleOrange) {
+            rows.take(20).forEachIndexed { i, r ->
+                if (i > 0) Divider()
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AppIcon(r.packageName)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(label(r.packageName), color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val ai = app.airadar.detect.AiEndpoints.match(r.host)?.name
+                        Text(
+                            "Yeni ${r.kind}, ${r.delayMs / 1000} sn sonra ${r.bytes / 1024} KB olarak ${ai ?: r.host} adresine yüklenmiş olabilir · " +
+                                DateUtils.getRelativeTimeSpanString(r.ts),
+                            color = Ink, fontSize = 12.sp, lineHeight = 16.sp,
+                        )
                     }
                 }
             }

@@ -84,6 +84,45 @@ fun main() {
     check("apk scan encode/decode providers", ApkSignatures.providersOf(ApkSignatures.encode(hits)) == setOf("OpenAI", "Google Gemini"))
     check("apk scan clean blob", ApkSignatures.scan(ByteArray(2048)).isEmpty())
 
+    // TcpPackets: SYN-ACK with MSS option has valid checksums and round-trips through the parser
+    val syn = app.airadar.net.TcpPackets.ipv4Tcp(byteArrayOf(1, 2, 3, 4), 443, byteArrayOf(10, 111, 0, 1), 50000,
+        seq = 0xFFFFFFF0L, ack = 1234, flags = app.airadar.net.TcpPackets.SYN or app.airadar.net.TcpPackets.ACK, mssOption = true)
+    val sp = PacketParser.parse(syn, syn.size)!!
+    val th = app.airadar.net.TcpPackets.header(syn, 20)
+    check("tcp parse ports", sp.srcPort == 443 && sp.dstPort == 50000 && sp.payloadLength == 0)
+    check("tcp header fields", th.seq == 0xFFFFFFF0L && th.ack == 1234L && th.flags == 0x12)
+    check("tcp ip checksum", app.airadar.net.UdpPacketBuilder.checksum(syn, 0, 20, 0) == 0)
+    val tcpPseudo = (1 shl 8 or 2).toLong() + (3 shl 8 or 4) + (10 shl 8 or 111) + 1 + 6 + 24
+    check("tcp checksum", app.airadar.net.UdpPacketBuilder.checksum(syn, 20, 24, tcpPseudo) == 0)
+    check("seq wrap", app.airadar.net.TcpPackets.add(0xFFFFFFF0L, 0x20) == 0x10L && app.airadar.net.TcpPackets.dist(0xFFFFFFF0L, 0x10L) == 0x20L)
+
+    // TlsInspector: ClientHello with GREASE + X25519MLKEM768 key share, ALPN h2
+    fun u16(v: Int) = byteArrayOf((v shr 8).toByte(), v.toByte())
+    fun ext(type: Int, body: ByteArray) = u16(type) + u16(body.size) + body
+    val sniName = "api.openai.com".toByteArray()
+    val exts = ext(0x0a0a, ByteArray(0)) +
+        ext(0x0000, u16(sniName.size + 3) + byteArrayOf(0) + u16(sniName.size) + sniName) +
+        ext(0x000a, u16(6) + u16(0x1a1a) + u16(0x11EC) + u16(0x001d)) +
+        ext(0x000d, u16(4) + u16(0x0403) + u16(0x0804)) +
+        ext(0x0010, u16(3) + byteArrayOf(2) + "h2".toByteArray()) +
+        ext(0x002b, byteArrayOf(4) + u16(0x0304) + u16(0x0303)) +
+        ext(0x0033, u16(8 + 4 + 4) + u16(0x11EC) + u16(4) + ByteArray(4) + u16(0x001d) + u16(4) + ByteArray(4))
+    val chBody = u16(0x0303) + ByteArray(32) + byteArrayOf(0) + u16(6) + u16(0x2a2a) + u16(0x1301) + u16(0x1302) +
+        byteArrayOf(1, 0) + u16(exts.size) + exts
+    val ch = byteArrayOf(0x16, 3, 1) + u16(chBody.size + 4) + byteArrayOf(1, 0) + u16(chBody.size) + chBody
+    val hello = app.airadar.net.TlsInspector.parseClientHello(ch, ch.size)
+    check("tls clienthello parsed", hello != null && hello.sni == "api.openai.com" && hello.alpn == listOf("h2"))
+    check("tls pq offered + key share", hello?.pqOffered == "X25519MLKEM768" && hello.pqKeyShare == "X25519MLKEM768")
+    val ja4 = hello?.let { app.airadar.net.TlsInspector.ja4(it) } ?: ""
+    check("ja4 format ($ja4)", Regex("^t13d0206h2_[0-9a-f]{12}_[0-9a-f]{12}$").matches(ja4))
+    check("tls incomplete -> null", app.airadar.net.TlsInspector.parseClientHello(ch, ch.size - 10) == null)
+
+    // ServerHello selecting X25519MLKEM768
+    val shExts = ext(0x002b, u16(0x0304)) + ext(0x0033, u16(0x11EC) + u16(4) + ByteArray(4))
+    val shBody = u16(0x0303) + ByteArray(32) + byteArrayOf(0) + u16(0x1301) + byteArrayOf(0) + u16(shExts.size) + shExts
+    val sh = byteArrayOf(0x16, 3, 3) + u16(shBody.size + 4) + byteArrayOf(2, 0) + u16(shBody.size) + shBody
+    check("serverhello pq group", app.airadar.net.TlsInspector.parseServerHelloGroup(sh, sh.size) == 0x11EC)
+
     println(if (fails == 0) "ALL PASS" else "$fails FAILED")
     if (fails > 0) kotlin.system.exitProcess(1)
 }
