@@ -29,7 +29,11 @@ Generic network monitors (Apple App Privacy Report, AppChk, Network Sniffer) sho
 
 ## Status
 
-Phase 0 — design + detector logic skeleton. See [docs/ROADMAP.md](docs/ROADMAP.md).
+Phase 1 (DNS-only "who talks to AI" + opt-in public leaderboard). See [docs/ROADMAP.md](docs/ROADMAP.md).
+
+**Try it:** download `ai-radar-debug.apk` from the [latest-debug release](../../releases/tag/latest-debug) on your Android phone and install it. Built automatically by GitHub Actions on every push.
+
+**Leaderboard backend:** see [backend/README.md](backend/README.md).
 
 ## Docs
 

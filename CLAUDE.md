@@ -17,10 +17,12 @@ Android app that shows which apps on the phone send data to AI services, using o
 - Phase 1 DNS-only mode: only the fake resolver 10.111.0.53 is routed into the TUN; DnsForwarder sends queries to 1.1.1.1 via a protected socket and writes answers back.
 - Pure-Kotlin parser/detectors have checks in android/app/src/test/.../DetectorChecks.kt (13/13 pass). Run them with the Kotlin compiler; JUnit not wired yet.
 - Phase 1 app code written: MainActivity (disclosure, start/stop, Private DNS warning, 7-day per-app report), FindingsStore (plain SQLite), service stores findings and handles stop/revoke. No external dependencies (only AGP + Kotlin plugin).
-- Android code has NOT been compiled yet — no Android SDK in the cloud session. Expect small compile fixes on first build.
+- Android builds in GitHub Actions (.github/workflows/android.yml) — green. Every push to android/ publishes the APK to the `latest-debug` release. No local SDK needed; check runs with `gh run list -R ceerlepy/ai-radar` (gh GraphQL is blocked here, use `gh api` REST).
+- Public leaderboard backend in backend/ (Worker + D1, plain JS, tests with `node --test backend/test/logic.test.mjs`). Deploy workflow skips until repo secrets CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, AI_RADAR_SALT exist. App posts to Sharing.BASE_URL (assumed https://ai-radar.ceerlepy.workers.dev — verify after first deploy).
+- App has opt-in anonymous sharing (Sharing.kt) and a "Listeyi gör" link.
 
 ## Next steps
-1. Build in Android Studio, run on a real phone, watch `adb logcat -s AiRadar`.
+1. Install the APK from the latest-debug release on a real phone and test; add the Cloudflare secrets to deploy the leaderboard.
 2. Verify getConnectionOwnerUid attribution for DNS packets (may return a system uid because of netd — if so, fall back to per-app flows in the netstack phase).
 3. App icon, nicer UI, export/share report.
 4. Closed test with 10–15 people.
