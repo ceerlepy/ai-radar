@@ -188,7 +188,7 @@ class MainActivity : ComponentActivity() {
             item { ScanCard(scans, scanProgress) }
 
             item { SectionTitle("Derin analiz") }
-            item { DeepCard() }
+            item { DeepCard(t) }
 
             if (hidden.isNotEmpty()) {
                 item { SectionTitle("Gizli AI · olası") }
@@ -434,9 +434,9 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun DeepCard() {
-        var deep by remember { mutableStateOf(RadarSettings.deep(this)) }
-        val flags = remember { Flag.values().associateWith { mutableStateOf(RadarSettings.flag(this, it)) } }
+    private fun DeepCard(refresh: Int) {
+        var deep by remember(refresh) { mutableStateOf(RadarSettings.deep(this)) }
+        val flags = remember(refresh) { Flag.values().associateWith { mutableStateOf(RadarSettings.flag(this, it)) } }
         Card {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
