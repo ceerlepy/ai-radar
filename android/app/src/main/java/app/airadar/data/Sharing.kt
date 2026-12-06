@@ -17,7 +17,7 @@ import kotlin.concurrent.thread
  */
 object Sharing {
     /** Change after deploying the worker (see backend/README.md). */
-    const val BASE_URL = "https://ai-radar.ceerlepy.workers.dev"
+    const val BASE_URL = "https://ai-radar.veyseltosun-vt.workers.dev"
 
     private const val PREFS = "sharing"
     private const val KEY_ON = "enabled"

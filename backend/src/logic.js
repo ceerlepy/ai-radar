@@ -58,23 +58,26 @@ export function renderLeaderboard(rows, totalDevices, generatedAt = new Date()) 
 <title>AI Radar — Verini AI'ya gönderen uygulamalar</title>
 <meta name="description" content="AI Radar kullanıcılarının telefonlarında, AI servislerine en çok bağlanan Android uygulamaları. Son 30 gün, anonim.">
 <style>
-  :root{color-scheme:light dark;--fg:#111;--mut:#666;--bg:#fafafa;--card:#fff;--acc:#d9480f}
-  @media (prefers-color-scheme:dark){:root{--fg:#eee;--mut:#999;--bg:#111;--card:#1b1b1b}}
+  :root{--fg:#111815;--mut:#69736E;--bg:#F4F6F5;--card:#fff;--acc:#0A4FB8;--line:#E1E7E3;--pale:#E6EFFC}
   body{margin:0;font:16px/1.5 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg)}
   main{max-width:720px;margin:0 auto;padding:24px 16px}
-  h1{font-size:28px;margin:0 0 4px}
+  .hero{background:linear-gradient(135deg,#1A66D9,#0A3A8C);color:#fff;border-radius:18px;padding:22px;margin-bottom:18px}
+  .hero h1{font-size:26px;line-height:1.2;margin:0 0 6px;font-weight:900}.hero p{margin:0;color:#ffffffcc;font-size:14px}
   .sub{color:var(--mut);margin:0 0 24px}
   ol{list-style:none;padding:0;margin:0}
-  li{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:12px;padding:12px 16px;margin-bottom:8px}
-  .rank{font-weight:700;color:var(--acc);min-width:28px}
+  li{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-bottom:8px}
+  .rank{font-weight:900;color:var(--acc);background:var(--pale);border-radius:50%;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-size:13px;flex:none}
   .app{flex:1;min-width:0}.pkg{font-weight:600;overflow-wrap:anywhere}.prov{color:var(--mut);font-size:14px}
   .num{text-align:right}.num b{display:block;font-size:20px}.num small{color:var(--mut)}
-  .empty{background:var(--card);padding:16px;border-radius:12px}
+  .empty{background:var(--card);border:1px solid var(--line);padding:16px;border-radius:14px}
+  a{color:var(--acc)}
   footer{color:var(--mut);font-size:13px;margin-top:24px}
 </style></head>
 <body><main>
-  <h1>Verini AI'ya gönderen uygulamalar</h1>
-  <p class="sub">Son 30 günde, AI Radar kullanan ${totalDevices} cihazda, AI servislerine bağlandığı görülen Android uygulamaları. Sıralama, uygulamanın raporlandığı farklı cihaz sayısına göre.</p>
+  <div class="hero">
+    <h1>Verini AI'ya gönderen uygulamalar</h1>
+    <p>Son 30 günde, AI Radar kullanan ${totalDevices} cihazda AI servislerine bağlandığı görülen Android uygulamaları. Sıralama, uygulamanın raporlandığı farklı cihaz sayısına göre.</p>
+  </div>
   ${body}
   <footer>
     Veriler anonimdir: sadece uygulama paket adı, AI şirketi ve gün paylaşılır. İçerik, IP adresi ya da kimlik toplanmaz.

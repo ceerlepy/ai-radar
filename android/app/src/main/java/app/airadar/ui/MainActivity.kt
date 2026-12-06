@@ -1,146 +1,329 @@
 package app.airadar.ui
 
-import android.app.Activity
 import android.content.Intent
-import android.graphics.Typeface
 import android.net.ConnectivityManager
+import android.net.Uri
 import android.net.VpnService
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
+import android.provider.Settings
 import android.text.format.DateUtils
-import android.view.View
-import android.net.Uri
-import android.widget.Button
-import android.widget.CheckBox
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toBitmap
 import app.airadar.data.FindingsStore
 import app.airadar.data.Sharing
 import app.airadar.vpn.RadarVpnService
+import kotlinx.coroutines.delay
 
-/**
- * Single screen, built in code (no XML/AppCompat) to keep v0 dependency-free:
- *  - prominent disclosure (required by Play VpnService policy)
- *  - start / stop
- *  - Private DNS warning
- *  - 7-day per-app report
- */
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
 
-    private lateinit var status: TextView
-    private lateinit var toggle: Button
-    private lateinit var warning: TextView
-    private lateinit var list: LinearLayout
-    private val ui = Handler(Looper.getMainLooper())
-    private val refresher = object : Runnable {
-        override fun run() { render(); ui.postDelayed(this, 5_000) }
+    // Bumped on resume / after actions so Compose re-reads service state and the DB.
+    private var tick by mutableIntStateOf(0)
+    private val iconCache = HashMap<String, ImageBitmap?>()
+
+    private val vpnConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == RESULT_OK) startVpn()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
-
-        root.addView(TextView(this).apply { text = "AI Radar"; textSize = 26f; setTypeface(typeface, Typeface.BOLD) })
-        root.addView(TextView(this).apply {
-            text = "Telefonundaki hangi uygulamaların AI servislerine bağlandığını gösterir.\n\n" +
-                "Bunun için telefonda yerel bir VPN açar. Sadece DNS sorguları (hangi adrese gidildiği) bu VPN'den geçer. " +
-                "Trafiğin şifresi çözülmez, içerik okunmaz, hiçbir veri telefondan dışarı gönderilmez.\n\n" +
-                "Not: Android aynı anda tek VPN'e izin verir. Başka bir VPN açıksa kapanır."
-            setPadding(0, pad / 2, 0, pad)
-        })
-        status = TextView(this).apply { textSize = 16f }
-        root.addView(status)
-        toggle = Button(this).apply { setOnClickListener { onToggle() } }
-        root.addView(toggle)
-        warning = TextView(this).apply { setTextColor(0xFFB00020.toInt()); setPadding(0, pad / 2, 0, pad / 2) }
-        root.addView(warning)
-        root.addView(TextView(this).apply {
-            text = "Son 7 gün"; textSize = 18f; setTypeface(typeface, Typeface.BOLD); setPadding(0, pad, 0, pad / 2)
-        })
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(list)
-
-        root.addView(TextView(this).apply {
-            text = "Herkese açık liste"; textSize = 18f; setTypeface(typeface, Typeface.BOLD); setPadding(0, pad, 0, pad / 2)
-        })
-        root.addView(CheckBox(this).apply {
-            text = "Anonim istatistik paylaş: sadece uygulama adı, AI şirketi ve gün. " +
-                "Adres, IP, içerik ya da kimlik gönderilmez. 'Verini AI'ya gönderen uygulamalar' listesine katkı sağlar."
-            isChecked = Sharing.isEnabled(this@MainActivity)
-            setOnCheckedChangeListener { _, on -> Sharing.setEnabled(this@MainActivity, on) }
-        })
-        root.addView(Button(this).apply {
-            text = "Listeyi gör"
-            setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Sharing.BASE_URL))) }
-        })
-
-        setContentView(ScrollView(this).apply { addView(root) })
+        setContent { RadarTheme { Home(tick) } }
     }
 
-    override fun onResume() { super.onResume(); ui.post(refresher); Sharing.uploadIfDue(this) }
-    override fun onPause() { super.onPause(); ui.removeCallbacks(refresher) }
+    override fun onResume() { super.onResume(); tick++; Sharing.uploadIfDue(this) }
 
-    private fun onToggle() {
+    private fun toggle() {
         if (RadarVpnService.isRunning) {
             startService(Intent(this, RadarVpnService::class.java).setAction(RadarVpnService.ACTION_STOP))
-            ui.postDelayed({ render() }, 300)
-            return
+        } else {
+            val consent = VpnService.prepare(this)
+            if (consent != null) vpnConsent.launch(consent) else startVpn()
         }
-        val consent = VpnService.prepare(this)
-        if (consent != null) @Suppress("DEPRECATION") startActivityForResult(consent, REQ_VPN) else startVpn()
-    }
-
-    @Deprecated("Activity result API needs androidx; fine for v0")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_VPN && resultCode == RESULT_OK) startVpn()
+        window.decorView.postDelayed({ tick++ }, 400)
     }
 
     private fun startVpn() {
         startService(Intent(this, RadarVpnService::class.java))
-        ui.postDelayed({ render() }, 300)
+        window.decorView.postDelayed({ tick++ }, 400)
     }
 
-    private fun render() {
-        val on = RadarVpnService.isRunning
-        status.text = if (on) "Durum: izleniyor" else "Durum: kapalı"
-        toggle.text = if (on) "Durdur" else "Başlat"
-        warning.text = privateDnsWarning() ?: ""
-        warning.visibility = if (warning.text.isEmpty()) View.GONE else View.VISIBLE
+    @Composable
+    private fun Home(tick: Int) {
+        // Live refresh while the screen is open (new findings show up within seconds).
+        var live by remember { mutableIntStateOf(0) }
+        LaunchedEffect(Unit) { while (true) { delay(5_000); live++ } }
+        val t = tick + live
 
-        list.removeAllViews()
-        val rows = FindingsStore.get(this).summary(System.currentTimeMillis() - 7 * DateUtils.DAY_IN_MILLIS)
-        if (rows.isEmpty()) {
-            list.addView(TextView(this).apply { text = "Henüz bir şey yok. İzlemeyi başlat ve telefonu normal kullan." })
-            return
+        val running = RadarVpnService.isRunning
+        val rows = remember(t) { FindingsStore.get(this).summary(System.currentTimeMillis() - 7 * DateUtils.DAY_IN_MILLIS) }
+        val privateDns = remember(t) { privateDnsName() }
+
+        LazyColumn(
+            Modifier.fillMaxSize().background(Bg).systemBarsPadding().padding(horizontal = 18.dp),
+        ) {
+            item { Header() }
+            item { Hero(running, rows) }
+
+            if (privateDns != null) {
+                item { Spacer(Modifier.height(12.dp)) }
+                item { PrivateDnsCard(privateDns) }
+            }
+
+            item { SectionTitle("Son 7 gün") }
+            if (rows.isEmpty()) {
+                item {
+                    Card {
+                        Text("Henüz bir şey yok", fontWeight = FontWeight.Bold, color = Ink)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            if (running) "İzleme açık. Telefonu normal kullan; AI servislerine bağlanan uygulamalar burada görünecek."
+                            else "İzlemeyi başlat ve telefonu normal kullan.",
+                            color = Muted, style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            } else {
+                item {
+                    Card {
+                        rows.take(30).forEachIndexed { i, r ->
+                            AppRow(r)
+                            if (i < minOf(rows.size, 30) - 1) Divider()
+                        }
+                    }
+                }
+            }
+
+            item { SectionTitle("Herkese açık liste") }
+            item { ShareCard() }
+
+            item { SectionTitle("Nasıl çalışır") }
+            item {
+                Card {
+                    HowRow("1", "Telefonda yerel VPN", "Sadece DNS sorguları (hangi adrese gidildiği) AI Radar'dan geçer. Trafik telefondan dışarı gitmez.")
+                    HowRow("2", "Şifre çözülmez", "İçerik okunmaz. Sadece hangi uygulamanın hangi AI şirketine bağlandığı kaydedilir.")
+                    HowRow("3", "Veri sende kalır", "Kayıtlar 30 gün sonra silinir. Paylaşım sadece sen açarsan ve anonim yapılır.")
+                }
+            }
+            item {
+                Text(
+                    "Bir AI servisine bağlanmak tek başına kötü bir şey değildir; AI Radar şeffaflık içindir. " +
+                        "Android aynı anda tek VPN'e izin verir; başka bir VPN açıksa kapanır.",
+                    color = Muted, fontSize = 11.sp, lineHeight = 15.sp,
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 14.dp, bottom = 28.dp),
+                )
+            }
         }
-        for (r in rows) {
-            list.addView(TextView(this).apply {
-                val ago = DateUtils.getRelativeTimeSpanString(r.lastSeenMs)
-                text = "${label(r.packageName)}  →  ${r.provider}\n${r.count} bağlantı · son: $ago\n${r.hosts}"
-                setPadding(0, 12, 0, 12)
-            })
+    }
+
+    @Composable
+    private fun Header() {
+        Row(Modifier.padding(top = 14.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Logo(44.dp)
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("AI Radar", style = MaterialTheme.typography.titleLarge, color = Ink)
+                Text("Verini AI'ya kim gönderiyor?", color = Muted, fontSize = 13.sp)
+            }
+        }
+    }
+
+    @Composable
+    private fun Hero(running: Boolean, rows: List<FindingsStore.Summary>) {
+        val apps = rows.map { it.packageName }.distinct().size
+        val providers = rows.map { it.provider }.distinct().size
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                .background(Brush.linearGradient(listOf(Brand2, BrandDeep))).padding(18.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(if (running) Color(0xFF7CE3A8) else Color(0x66FFFFFF)))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (running) "İZLENİYOR" else "KAPALI",
+                    color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                when {
+                    apps > 0 -> "Son 7 günde $apps uygulama, $providers AI şirketine bağlandı"
+                    running -> "Telefonun izleniyor"
+                    else -> "Hangi uygulamaların AI'ya bağlandığını gör"
+                },
+                color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black, lineHeight = 24.sp,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text("OpenAI, Anthropic, Gemini ve 13 AI servisi daha", color = Color(0xCCFFFFFF), fontSize = 13.sp)
+            Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = { toggle() },
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Brand),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
+                Text(if (running) "Durdur" else "İzlemeyi başlat", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            }
+        }
+    }
+
+    @Composable
+    private fun PrivateDnsCard(name: String) {
+        Card(bg = PaleOrange, border = PaleOrange,
+            modifier = Modifier.clickable { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Warning, null, tint = Orange, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Özel DNS açık", color = Orange, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(
+                        "$name kullanıldığı için AI Radar sorguları göremiyor. Ayarlar › Ağ › Özel DNS'i \"Otomatik\" ya da \"Kapalı\" yap.",
+                        color = Ink, fontSize = 12.sp, lineHeight = 16.sp,
+                    )
+                }
+                Icon(Icons.Filled.KeyboardArrowRight, null, tint = Orange, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+
+    @Composable
+    private fun AppRow(r: FindingsStore.Summary) {
+        val label = remember(r.packageName) { label(r.packageName) }
+        val icon = remember(r.packageName) { icon(r.packageName) }
+        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Image(icon, null, Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)))
+            } else {
+                Box(Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).background(Neutral), contentAlignment = Alignment.Center) {
+                    Text("?", color = Muted, fontWeight = FontWeight.Black)
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(label, color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "${r.count} bağlantı · ${DateUtils.getRelativeTimeSpanString(r.lastSeenMs)}",
+                    color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(r.hosts.replace(",", ", "), color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.width(8.dp))
+            Chip(r.provider, Brand, PaleBrand)
+        }
+    }
+
+    @Composable
+    private fun ShareCard() {
+        var on by remember { mutableStateOf(Sharing.isEnabled(this)) }
+        Card {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Anonim istatistik paylaş", color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(
+                        "Sadece uygulama adı, AI şirketi ve gün. Adres, IP, içerik ya da kimlik gönderilmez.",
+                        color = Muted, fontSize = 12.sp, lineHeight = 16.sp,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Switch(
+                    checked = on,
+                    onCheckedChange = { on = it; Sharing.setEnabled(this@MainActivity, it) },
+                    colors = SwitchDefaults.colors(checkedTrackColor = Brand),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Divider()
+            Row(
+                Modifier.fillMaxWidth()
+                    .clickable { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Sharing.BASE_URL))) }
+                    .padding(top = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("\"Verini AI'ya gönderen uygulamalar\" listesini gör", color = Brand, fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Icon(Icons.Filled.KeyboardArrowRight, null, tint = Brand, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+
+    @Composable
+    private fun HowRow(n: String, title: String, text: String) {
+        Row(Modifier.padding(vertical = 6.dp)) {
+            Box(Modifier.size(22.dp).clip(CircleShape).background(PaleBrand), contentAlignment = Alignment.Center) {
+                Text(n, color = Brand, fontWeight = FontWeight.Black, fontSize = 11.sp)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(title, color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(text, color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
+            }
         }
     }
 
     private fun label(pkg: String): String = when {
-        pkg.startsWith("uid:") -> "Belirlenemeyen uygulama ($pkg)"
+        pkg.startsWith("uid:") -> "Belirlenemeyen uygulama"
         else -> try {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
         } catch (e: Exception) { pkg }
     }
 
+    private fun icon(pkg: String): ImageBitmap? = iconCache.getOrPut(pkg) {
+        if (pkg.startsWith("uid:")) null
+        else try { packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap() } catch (e: Exception) { null }
+    }
+
     /** Strict Private DNS (a hostname set in settings) bypasses our resolver. */
-    private fun privateDnsWarning(): String? {
+    private fun privateDnsName(): String? {
         val cm = getSystemService(ConnectivityManager::class.java) ?: return null
         // When our VPN is up, activeNetwork is the VPN itself, so look at every network.
         @Suppress("DEPRECATION")
-        val name = cm.allNetworks.firstNotNullOfOrNull { cm.getLinkProperties(it)?.privateDnsServerName } ?: return null
-        return "Özel DNS açık ($name). AI Radar DNS sorgularını göremiyor. Ayarlar > Ağ > Özel DNS'i 'Otomatik' veya 'Kapalı' yap."
+        return cm.allNetworks.firstNotNullOfOrNull { cm.getLinkProperties(it)?.privateDnsServerName }
     }
-
-    companion object { private const val REQ_VPN = 1 }
 }
